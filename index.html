@@ -129,13 +129,18 @@ function sim(){if(N<31)return;simT=Date.now();
 function draw(){if(!N)return;
   const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;ctx.setTransform(d,0,0,d,0,0);
   const cs=getComputedStyle(document.documentElement),g=n=>cs.getPropertyValue(n).trim();
-  const R=62,T=10,B=10,cw=(w-R)/vn,ends=P.map(a=>a[H]).sort((a,b)=>a-b),vis=C.filter((k,i)=>i>=vs-1&&i<=vs+vn),mcv=vs+vn>N;
+  const R=62,T=10,B=24,cw=(w-R)/vn,ends=P.map(a=>a[H]).sort((a,b)=>a-b),vis=C.filter((k,i)=>i>=vs-1&&i<=vs+vn),mcv=vs+vn>N;
   let lo=Math.min(...vis.map(k=>k.l).concat(mcv?[ends[Math.floor(NP*.03)]]:[])),hi=Math.max(...vis.map(k=>k.h).concat(mcv?[ends[Math.floor(NP*.97)]]:[]));
-  const pd=(hi-lo)*.05;lo-=pd;hi+=pd;
+  const pd=(hi-lo)*.05;lo-=pd;hi+=pd;{const m=(lo+hi)/2+ysh*(hi-lo),hf=(hi-lo)/2*ysc;lo=m-hf;hi=m+hf}
   const y=p=>T+(hi-p)/(hi-lo)*(h-T-B),x=i=>(i-vs+.5)*cw;
   ctx.clearRect(0,0,w,h);ctx.font='11px -apple-system,system-ui,sans-serif';ctx.textBaseline='middle';ctx.lineWidth=1;
-  for(let k=0;k<=5;k++){const p=lo+(hi-lo)*k/5,yy=y(p);ctx.strokeStyle=g('--grid');ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w-R,yy);ctx.stroke();ctx.fillStyle=g('--muted');ctx.fillText(p.toFixed(0),w-R+6,yy)}
-  ctx.save();ctx.beginPath();ctx.rect(0,0,w-R,h);ctx.clip();
+  for(let k=0;k<=5;k++){const p=lo+(hi-lo)*k/5,yy=y(p);ctx.strokeStyle=g('--grid');ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w-R,yy);ctx.stroke();ctx.fillStyle=g('--muted');ctx.fillText(p.toFixed(2),w-R+6,yy)}
+  ctx.strokeStyle=g('--grid');ctx.beginPath();ctx.moveTo(0,h-B);ctx.lineTo(w-R,h-B);ctx.stroke();
+  {const stp=Math.max(1,Math.ceil(64/cw));let pday='';ctx.fillStyle=g('--muted');ctx.textAlign='center';
+  for(let i=Math.max(0,Math.ceil(vs));i<Math.min(N,vs+vn);i++){if(i%stp)continue;const d=C[i].t.slice(0,10),xx=x(i);if(xx<20||xx>w-R-20)continue;
+    ctx.fillText(pday&&d!==pday?d.slice(8,10)+'.'+d.slice(5,7):C[i].t.slice(11,16),xx,h-B/2);pday=d}
+  ctx.textAlign='left'}
+  ctx.save();ctx.beginPath();ctx.rect(0,0,w-R,h-B);ctx.clip();
   ctx.strokeStyle=`rgba(${g('--mc')},0.07)`;
   for(const a of P){ctx.beginPath();a.forEach((p,s)=>s?ctx.lineTo(x(N-1+s),y(p)):ctx.moveTo(x(N-1),y(p)));ctx.stroke()}
   C.forEach((k,i)=>{ctx.strokeStyle=ctx.fillStyle=k.c>=k.o?g('--up'):g('--down');
@@ -163,14 +168,21 @@ addEventListener('resize',draw);matchMedia('(prefers-color-scheme: dark)').addEv
 function clampV(){vn=Math.max(15,Math.min(N+H+2,vn));vs=Math.max(-5,Math.min(N-5,vs))}
 function zoomAt(f,px){const r=cv.getBoundingClientRect(),a=px-r.left,i=vs+a/((r.width-62)/vn);vn*=f;clampV();vs=i-a/((r.width-62)/vn);clampV();draw()}
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.1:0.9,e.clientX)},{passive:false});
-let tp=null;
-cv.addEventListener('touchstart',e=>{tp=[...e.touches].map(t=>t.clientX)},{passive:true});
-cv.addEventListener('touchmove',e=>{e.preventDefault();const t=[...e.touches].map(t=>t.clientX);if(!tp)return;
-  const cw=(cv.getBoundingClientRect().width-62)/vn;
-  if(t.length===2&&tp.length===2){const d0=Math.abs(tp[0]-tp[1]),d1=Math.abs(t[0]-t[1]);if(d0>10&&d1>10)zoomAt(d0/d1,(t[0]+t[1])/2)}
-  else if(t.length===1&&tp.length===1){vs-=(t[0]-tp[0])/cw;clampV();draw()}
+let tp=null,zone='',ysc=1,ysh=0,yman=false,lastTap=0;
+const pts=e=>[...e.touches].map(t=>[t.clientX,t.clientY]);
+cv.addEventListener('touchstart',e=>{tp=pts(e);if(e.touches.length!==1)return;
+  const r=cv.getBoundingClientRect(),px=tp[0][0]-r.left,py=tp[0][1]-r.top;zone=px>r.width-62?'y':py>r.height-24?'x':'c';
+  const now=Date.now();
+  if(zone!=='c'&&now-lastTap<300){if(zone==='y'){ysc=1;ysh=0;yman=false}else{vn=80;vs=N-50;clampV()}draw()}
+  lastTap=now},{passive:true});
+cv.addEventListener('touchmove',e=>{e.preventDefault();const t=pts(e);if(!tp)return;const r=cv.getBoundingClientRect(),cw=(r.width-62)/vn;
+  if(t.length===2&&tp.length===2){const d0=Math.abs(tp[0][0]-tp[1][0]),d1=Math.abs(t[0][0]-t[1][0]);if(d0>10&&d1>10)zoomAt(d0/d1,(t[0][0]+t[1][0])/2)}
+  else if(t.length===1&&tp.length===1){const dx=t[0][0]-tp[0][0],dy=t[0][1]-tp[0][1];
+    if(zone==='y'){yman=true;ysc=Math.max(.05,Math.min(20,ysc*Math.exp(dy/150)));draw()}
+    else if(zone==='x'){zoomAt(Math.exp(-dx/150),r.left+r.width-62)}
+    else{vs-=dx/cw;if(yman)ysh+=dy/(r.height-34)*ysc;clampV();draw()}}
   tp=t},{passive:false});
-cv.addEventListener('touchend',e=>{tp=[...e.touches].map(t=>t.clientX)});
+cv.addEventListener('touchend',e=>{tp=pts(e)});
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));render()});
 addEventListener('resize',()=>{if(N)render()});
 document.getElementById('fit').onclick=()=>{vs=0;vn=N+H+2;draw()};
