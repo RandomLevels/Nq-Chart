@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="tr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>QQQ Chart</title>
+<meta name="claude:search" content="Canlı QQQ verisiyle mum grafiği, VWAP, pozisyon girişi, anlık kâr/zarar etiketi ve Monte Carlo fiyat yolu yelpazesi gösteren sade bir trading grafik uygulaması. Örnek NQ vadeli verisiyle çalışır; drift açılıp kapatılabilir, yeni veri ve yeni simülasyon üretilebilir. Parmakla yakınlaştırılıp kaydırılabilir. TradingView benzeri mobil grafik demosu.">
+<style>
+:root{--bg:#f6f6f3;--fg:#16181d;--muted:#8b8d93;--grid:#e3e3df;--up:#a3a5aa;--down:#16181d;--vwap:#c2850c;--mc:47,95,208;--loss:#b4232a;--win:#1f7a46;--btn:#e9e9e5;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--down:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--down:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;display:flex;flex-direction:column}
+header{padding:14px 16px 6px}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.wrap{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.bar{display:flex;gap:8px;padding:10px 16px 4px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 14px;background:var(--btn);color:var(--fg)}
+button:focus-visible{outline:2px solid rgb(var(--mc));outline-offset:2px}
+#s{color:var(--muted);font-size:12px;padding:4px 16px 12px;font-variant-numeric:tabular-nums}
+.key{display:inline-block;width:10px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+</style></head>
+<body>
+<header><h1>QQQ 5 dk <span id="live" style="font-size:13px;font-weight:500"></span></h1><div class="sub" id="pos"></div></header>
+<div class="wrap"><canvas id="c"></canvas></div>
+<div class="bar">
+<input id="key" placeholder="Twelve Data API anahtarı" style="font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;background:var(--btn);color:var(--fg);flex:1;min-width:150px"><input id="fkey" placeholder="Finnhub API anahtarı (canlı)" style="font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;background:var(--btn);color:var(--fg);flex:1;min-width:150px"><button id="save">Kaydet</button>
+<button id="drift">Drift: açık</button>
+<button id="re">Simülasyonu yenile</button>
+<button id="fit">Görünümü sıfırla</button>
+</div>
+<div id="s"></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),H=30,NP=400,PT=100;let N=0;
+let C=[],V=[],ei,entry,drift=true,P=[],mu,sig,vs=0,vn=H+2;
+const rn=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+let key='';try{key=localStorage.getItem('tdkey')||''}catch(e){}
+function vw(){let pv=0,vv=0,day='';V=C.map(k=>{const d=k.t.slice(0,10);if(d!==day){day=d;pv=0;vv=0}pv+=(k.h+k.l+k.c)/3*k.v;vv+=k.v;return pv/vv})}
+let fkey='';try{fkey=localStorage.getItem('fhkey')||''}catch(e){}
+let ws=null,simT=0,raf=0;
+const nyFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function bucket(ms){const s=nyFmt.format(new Date(ms)).replace(',',''),m=+s.slice(14,16);return s.slice(0,14)+String(m-m%5).padStart(2,'0')+':00'}
+function setLive(on){const el=document.getElementById('live');el.textContent=on?'● canlı':(fkey?'○ bağlanıyor':'');el.style.color=on?'var(--win)':'var(--muted)'}
+function live(){
+  if(ws){ws.onclose=null;ws.close();ws=null}
+  setLive(false);if(!fkey)return;
+  ws=new WebSocket('wss://ws.finnhub.io?token='+encodeURIComponent(fkey));
+  ws.onopen=()=>{ws.send(JSON.stringify({type:'subscribe',symbol:'QQQ'}));setLive(true)};
+  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}
+    if(m.type!=='trade'||!Array.isArray(m.data)||!N)return;
+    for(const t of m.data){if(typeof t.p!=='number')continue;const b=bucket(t.t),k=C[N-1];
+      if(b===k.t){k.c=t.p;k.h=Math.max(k.h,t.p);k.l=Math.min(k.l,t.p);k.v+=t.v||0}
+      else if(b>k.t){const end=vs+vn>=N+H-1;C.push({t:b,o:t.p,h:t.p,l:t.p,c:t.p,v:t.v||1});N++;if(end)vs++}}
+    vw();if(Date.now()-simT>10000)sim();else if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})};
+  ws.onclose=()=>{setLive(false);setTimeout(()=>{if(document.visibilityState==='visible')live()},5000)};
+}
+const msg=t=>{document.getElementById('pos').textContent=t};
+async function load(first){
+  if(!key){msg('Başlamak için API anahtarını gir.');return}
+  try{
+    const r=await fetch('https://api.twelvedata.com/time_series?symbol=QQQ&interval=5min&outputsize=150&apikey='+encodeURIComponent(key));
+    const j=await r.json();if(j.status!=='ok'){msg('Veri alınamadı: '+(j.message||'bilinmeyen hata'));return}
+    const keep=C.length&&entry!=null?C[ei].t:null;
+    C=j.values.slice().reverse().map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close,v:+v.volume||1}));N=C.length;
+    vw();
+    const f=keep?C.findIndex(k=>k.t===keep):-1;ei=f>=0?f:N-25;entry=C[ei].c;
+    if(first){vn=80;vs=N-50}
+    sim();document.getElementById('s').insertAdjacentText('beforeend',' Güncelleme: '+C[N-1].t)
+  }catch(e){msg('Bağlantı hatası, tekrar denenecek.')}}
+function sim(){if(N<31)return;simT=Date.now();
+  const r=[];for(let i=N-30;i<N;i++)r.push(Math.log(C[i].c/C[i-1].c));
+  mu=r.reduce((a,b)=>a+b)/r.length;sig=Math.sqrt(r.reduce((a,b)=>a+(b-mu)**2,0)/(r.length-1));
+  const m=(drift?mu:0)-sig*sig/2,last=C[N-1].c;P=[];
+  for(let j=0;j<NP;j++){let p=last;const a=[p];for(let s=0;s<H;s++){p*=Math.exp(m+sig*rn());a.push(p)}P.push(a)}
+  const above=P.filter(a=>a[H]>entry).length/NP;
+  document.getElementById('pos').textContent=`Long 100 QQQ @ ${entry.toFixed(2)} · son ${last.toFixed(2)}`;
+  document.getElementById('s').innerHTML=`<span class="key" style="background:var(--vwap);margin-left:0"></span>VWAP<span class="key" style="background:rgb(var(--mc))"></span>${NP} yol, ${H} mum<br>σ ${(sig*100).toFixed(3)}% / mum, μ ${(mu*100).toFixed(3)}% / mum. ${H} mum sonra girişin üstünde bitirme: ${(above*100).toFixed(1)}%`;
+  draw()}
+function draw(){if(!N)return;
+  const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;ctx.setTransform(d,0,0,d,0,0);
+  const cs=getComputedStyle(document.documentElement),g=n=>cs.getPropertyValue(n).trim();
+  const R=62,T=10,B=10,cw=(w-R)/vn,ends=P.map(a=>a[H]).sort((a,b)=>a-b),vis=C.filter((k,i)=>i>=vs-1&&i<=vs+vn),mcv=vs+vn>N;
+  let lo=Math.min(...vis.map(k=>k.l).concat(mcv?[ends[Math.floor(NP*.03)]]:[])),hi=Math.max(...vis.map(k=>k.h).concat(mcv?[ends[Math.floor(NP*.97)]]:[]));
+  const pd=(hi-lo)*.05;lo-=pd;hi+=pd;
+  const y=p=>T+(hi-p)/(hi-lo)*(h-T-B),x=i=>(i-vs+.5)*cw;
+  ctx.clearRect(0,0,w,h);ctx.font='11px -apple-system,system-ui,sans-serif';ctx.textBaseline='middle';ctx.lineWidth=1;
+  for(let k=0;k<=5;k++){const p=lo+(hi-lo)*k/5,yy=y(p);ctx.strokeStyle=g('--grid');ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w-R,yy);ctx.stroke();ctx.fillStyle=g('--muted');ctx.fillText(p.toFixed(0),w-R+6,yy)}
+  ctx.save();ctx.beginPath();ctx.rect(0,0,w-R,h);ctx.clip();
+  ctx.strokeStyle=`rgba(${g('--mc')},0.07)`;
+  for(const a of P){ctx.beginPath();a.forEach((p,s)=>s?ctx.lineTo(x(N-1+s),y(p)):ctx.moveTo(x(N-1),y(p)));ctx.stroke()}
+  C.forEach((k,i)=>{ctx.strokeStyle=ctx.fillStyle=k.c>=k.o?g('--up'):g('--down');
+    ctx.beginPath();ctx.moveTo(x(i),y(k.h));ctx.lineTo(x(i),y(k.l));ctx.stroke();
+    const t=y(Math.max(k.o,k.c)),b=y(Math.min(k.o,k.c));ctx.fillRect(x(i)-cw*.35,t,cw*.7,Math.max(1,b-t))});
+  ctx.strokeStyle=g('--vwap');ctx.lineWidth=1.5;ctx.beginPath();V.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.stroke();
+  const last=C[N-1].c;ctx.lineWidth=1;ctx.setLineDash([2,4]);ctx.strokeStyle=g('--muted');
+  ctx.beginPath();ctx.moveTo(0,y(last));ctx.lineTo(w-R,y(last));ctx.stroke();
+  ctx.setLineDash([6,5]);ctx.strokeStyle=g('--fg');ctx.beginPath();ctx.moveTo(x(ei),y(entry));ctx.lineTo(w-R,y(entry));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=g('--fg');ctx.beginPath();ctx.arc(x(ei),y(entry),4,0,7);ctx.fill();
+  const pnl=(last-entry)*PT,txt=(pnl<0?'−':'+')+'$'+Math.abs(pnl).toFixed(2);
+  ctx.font='600 13px -apple-system,system-ui,sans-serif';const tw=ctx.measureText(txt).width+16,bx=w-R-tw-8,by=y(entry)-12;
+  ctx.fillStyle=pnl<0?g('--loss'):g('--win');ctx.beginPath();ctx.roundRect?ctx.roundRect(bx,by,tw,24,7):ctx.rect(bx,by,tw,24);ctx.fill();
+  ctx.fillStyle='#fff';ctx.fillText(txt,bx+8,y(entry));ctx.restore();
+  ctx.fillStyle=g('--fg');ctx.fillRect(w-R+2,y(last)-9,R-4,18);ctx.fillStyle=g('--bg');ctx.font='11px -apple-system,system-ui,sans-serif';ctx.fillText(last.toFixed(2),w-R+6,y(last))}
+document.getElementById('key').value=key;document.getElementById('fkey').value=fkey;
+document.getElementById('save').onclick=()=>{key=document.getElementById('key').value.trim();fkey=document.getElementById('fkey').value.trim();try{localStorage.setItem('tdkey',key);localStorage.setItem('fhkey',fkey)}catch(e){}load(true);live()};
+let moved=false;cv.addEventListener('touchstart',()=>{moved=false},{passive:true});cv.addEventListener('touchmove',()=>{moved=true},{passive:true});
+cv.addEventListener('click',e=>{if(moved||!N)return;const r=cv.getBoundingClientRect(),i=Math.round(vs+(e.clientX-r.left)/((r.width-62)/vn)-.5);if(i>=0&&i<N){ei=i;entry=C[i].c;sim()}});
+document.getElementById('re').onclick=sim;
+document.getElementById('drift').onclick=e=>{drift=!drift;e.target.textContent='Drift: '+(drift?'açık':'kapalı');sim()};
+addEventListener('resize',draw);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+function clampV(){vn=Math.max(15,Math.min(N+H+2,vn));vs=Math.max(-5,Math.min(N-5,vs))}
+function zoomAt(f,px){const r=cv.getBoundingClientRect(),a=px-r.left,i=vs+a/((r.width-62)/vn);vn*=f;clampV();vs=i-a/((r.width-62)/vn);clampV();draw()}
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.1:0.9,e.clientX)},{passive:false});
+let tp=null;
+cv.addEventListener('touchstart',e=>{tp=[...e.touches].map(t=>t.clientX)},{passive:true});
+cv.addEventListener('touchmove',e=>{e.preventDefault();const t=[...e.touches].map(t=>t.clientX);if(!tp)return;
+  const cw=(cv.getBoundingClientRect().width-62)/vn;
+  if(t.length===2&&tp.length===2){const d0=Math.abs(tp[0]-tp[1]),d1=Math.abs(t[0]-t[1]);if(d0>10&&d1>10)zoomAt(d0/d1,(t[0]+t[1])/2)}
+  else if(t.length===1&&tp.length===1){vs-=(t[0]-tp[0])/cw;clampV();draw()}
+  tp=t},{passive:false});
+cv.addEventListener('touchend',e=>{tp=[...e.touches].map(t=>t.clientX)});
+document.getElementById('fit').onclick=()=>{vs=0;vn=N+H+2;draw()};
+load(true);live();
+setInterval(()=>{if(document.visibilityState==='visible'&&!(ws&&ws.readyState===1))load(false)},60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){load(false);if(!(ws&&ws.readyState===1))live()}});
+</script>
+</body></html>
