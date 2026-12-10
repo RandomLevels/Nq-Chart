@@ -4,23 +4,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>QQQ Chart</title>
-<meta name="claude:search" content="Canlı QQQ verisiyle mum grafiği, VWAP, pozisyon girişi, anlık kâr/zarar etiketi ve Monte Carlo fiyat yolu yelpazesi gösteren sade bir trading grafik uygulaması. Örnek NQ vadeli verisiyle çalışır; drift açılıp kapatılabilir, yeni veri ve yeni simülasyon üretilebilir. Parmakla yakınlaştırılıp kaydırılabilir. TradingView benzeri mobil grafik demosu.">
+<meta name="claude:search" content="Canlı QQQ verisiyle mum grafiği, VWAP, pozisyon girişi, anlık kâr/zarar etiketi ve Monte Carlo fiyat yolu yelpazesi gösteren sade bir trading grafik uygulaması. Örnek NQ vadeli verisiyle çalışır; drift açılıp kapatılabilir, yeni veri ve yeni simülasyon üretilebilir. ORB stratejisi için backtest ve forward test sekmeleri, işlem sonuçları üzerinde Monte Carlo analizi içerir. Parmakla yakınlaştırılıp kaydırılabilir. TradingView benzeri mobil grafik demosu.">
 <style>
 :root{--bg:#f6f6f3;--fg:#16181d;--muted:#8b8d93;--grid:#e3e3df;--up:#a3a5aa;--down:#16181d;--vwap:#c2850c;--mc:47,95,208;--loss:#b4232a;--win:#1f7a46;--btn:#e9e9e5;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--down:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--down:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;color-scheme:dark}
-html,body{height:100%;margin:0}
+html{height:100%}body{margin:0;min-height:100%}
 body{background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;display:flex;flex-direction:column}
 header{padding:14px 16px 6px}
 h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .sub{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-.wrap{flex:1;min-height:0;position:relative}
+.wrap{height:52vh;position:relative}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .bar{display:flex;gap:8px;padding:10px 16px 4px;flex-wrap:wrap}
 button{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 14px;background:var(--btn);color:var(--fg)}
 button:focus-visible{outline:2px solid rgb(var(--mc));outline-offset:2px}
 #s{color:var(--muted);font-size:12px;padding:4px 16px 12px;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;padding:4px 16px 0}.tab.on{background:var(--fg);color:var(--bg)}
+#panel{padding:4px 16px 16px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px;margin:8px 0}.grid div{display:flex;flex-direction:column}.grid b{font-size:16px;font-variant-numeric:tabular-nums}.grid span,.note{color:var(--muted);font-size:12px}.note{margin:6px 0}
+#eq{width:calc(100% - 32px);height:120px;margin:8px 16px 0;display:block}
+.tl div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--grid);font-variant-numeric:tabular-nums}
 .key{display:inline-block;width:10px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
 </style></head>
 <body>
@@ -33,9 +37,12 @@ button:focus-visible{outline:2px solid rgb(var(--mc));outline-offset:2px}
 <button id="fit">Görünümü sıfırla</button>
 </div>
 <div id="s"></div>
+<div class="tabs"><button class="tab on" data-t="bt">Backtest</button><button class="tab" data-t="fw">Forward test</button></div>
+<canvas id="eq"></canvas>
+<div id="panel"></div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),H=30,NP=400,PT=100;let N=0;
-let C=[],V=[],ei,entry,drift=true,P=[],mu,sig,vs=0,vn=H+2;
+let C=[],V=[],ei=null,entry=null,drift=true,P=[],mu,sig,vs=0,vn=H+2;
 const rn=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
 let key='';try{key=localStorage.getItem('tdkey')||''}catch(e){}
 function vw(){let pv=0,vv=0,day='';V=C.map(k=>{const d=k.t.slice(0,10);if(d!==day){day=d;pv=0;vv=0}pv+=(k.h+k.l+k.c)/3*k.v;vv+=k.v;return pv/vv})}
@@ -53,31 +60,71 @@ function live(){
     if(m.type!=='trade'||!Array.isArray(m.data)||!N)return;
     for(const t of m.data){if(typeof t.p!=='number')continue;const b=bucket(t.t),k=C[N-1];
       if(b===k.t){k.c=t.p;k.h=Math.max(k.h,t.p);k.l=Math.min(k.l,t.p);k.v+=t.v||0}
-      else if(b>k.t){const end=vs+vn>=N+H-1;C.push({t:b,o:t.p,h:t.p,l:t.p,c:t.p,v:t.v||1});N++;if(end)vs++}}
+      else if(b>k.t){const end=vs+vn>=N+H-1;C.push({t:b,o:t.p,h:t.p,l:t.p,c:t.p,v:t.v||1});N++;if(end)vs++;setTimeout(run,0)}}
     vw();if(Date.now()-simT>10000)sim();else if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})};
   ws.onclose=()=>{setLive(false);setTimeout(()=>{if(document.visibilityState==='visible')live()},5000)};
 }
+const ORB={body:0.6,buf:0.1,tp:5,be:1,qty:100,comm:1,slip:0.01};
+let T=[],openPos=null,tab='bt',fwdStart='';
+try{fwdStart=localStorage.getItem('fwd')||''}catch(e){}
+if(!fwdStart){fwdStart=bucket(Date.now());try{localStorage.setItem('fwd',fwdStart)}catch(e){}}
+const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function backtest(){T=[];let day='',orh=0,orl=0,orn=0,done=false,pos=null;
+  const cps=2*ORB.comm/ORB.qty+ORB.slip;
+  const cl=(x,i,why)=>{const usd=(x-ORB.slip-pos.e)*ORB.qty-2*ORB.comm;T.push({t:C[pos.i].t,i:pos.i,xi:i,x,why,R:usd/(pos.r*ORB.qty),usd});pos=null};
+  for(let i=0;i<N-1;i++){const k=C[i],d=k.t.slice(0,10),hm=k.t.slice(11,16);
+    if(d!==day){if(pos)cl(C[i-1].c,i-1,'gün sonu');day=d;orh=-Infinity;orl=Infinity;orn=0;done=false}
+    if(hm<'10:00'){if(hm>='09:30'){orh=Math.max(orh,k.h);orl=Math.min(orl,k.l);orn++}continue}
+    if(pos){if(k.l<=pos.st)cl(pos.st,i,pos.be?'BE':'stop');
+      else{if(!pos.be&&k.h>=pos.e+pos.r*ORB.be){pos.be=1;pos.st=pos.e+cps}
+        if(k.h>=pos.tp)cl(pos.tp,i,'5R hedef');else if(hm>='15:55')cl(k.c,i,'gün sonu')}
+      continue}
+    if(!done&&orn===6&&hm<'15:30'){const rg=k.h-k.l,bd=k.c-k.o;
+      if(k.c>orh&&rg>0&&bd/rg>=ORB.body){const e=k.c+ORB.slip,st=orh-(orh-orl)*ORB.buf,r=e-st;
+        if(r>0){pos={t:k.t,i,e,st,r,tp:e+ORB.tp*r,be:0};done=true}}}}
+  openPos=pos}
+function shuf(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
+function mdd(a){let e=0,p=0,m=0;for(const r of a){e+=r;p=Math.max(p,e);m=Math.max(m,p-e)}return m}
+function stats(L){const R=L.map(t=>t.R),n=R.length;if(!n)return null;
+  const w=R.filter(r=>r>0.01),l=R.filter(r=>r<-0.01),gw=w.reduce((a,b)=>a+b,0),gl=-l.reduce((a,b)=>a+b,0),tot=R.reduce((a,b)=>a+b,0);
+  const mc=[];for(let s=0;s<1000;s++)mc.push(mdd(shuf(R)));mc.sort((a,b)=>a-b);
+  return{n,wr:w.length/n,be:n-w.length-l.length,pf:gl?gw/gl:Infinity,ex:tot/n,tot,usd:L.reduce((a,t)=>a+t.usd,0),dd:mdd(R),dd50:mc[500],dd95:mc[950],p10:mc.filter(m=>m>=10).length/10}}
+function drawEq(R){const c=document.getElementById('eq'),q=c.getContext('2d'),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;q.setTransform(d,0,0,d,0,0);q.clearRect(0,0,w,h);if(!R.length)return;
+  const cs=getComputedStyle(document.documentElement),g=n=>cs.getPropertyValue(n).trim(),cum=a=>{let e=0;return[0].concat(a.map(r=>e+=r))};
+  const all=[cum(R)];for(let s=0;s<60;s++)all.push(cum(shuf(R)));const fl=all.flat(),lo=Math.min(...fl),hi=Math.max(...fl,lo+1),X=i=>2+i/R.length*(w-4),Y=v=>4+(hi-v)/(hi-lo)*(h-8);
+  q.strokeStyle=g('--grid');q.beginPath();q.moveTo(0,Y(0));q.lineTo(w,Y(0));q.stroke();
+  for(let k=all.length-1;k>=0;k--){q.strokeStyle=k?`rgba(${g('--mc')},0.12)`:g('--fg');q.lineWidth=k?1:2;q.beginPath();all[k].forEach((v,i)=>i?q.lineTo(X(i),Y(v)):q.moveTo(X(i),Y(v)));q.stroke()}}
+function render(){const L=tab==='bt'?T:T.filter(t=>t.t>=fwdStart),s=stats(L),el=document.getElementById('panel');let h='';
+  if(tab==='fw')h+=`<p class="note">Forward test ${esc(fwdStart)} (New York saati) itibarıyla işliyor.</p>`;
+  if(openPos)h+=`<p class="note">Açık long @ ${openPos.e.toFixed(2)}, stop ${openPos.st.toFixed(2)}, hedef ${openPos.tp.toFixed(2)}${openPos.be?', stop girişte':''}</p>`;
+  if(!s){el.innerHTML=h+'<p class="note">Henüz kapanmış işlem yok.</p>';drawEq([]);return}
+  const f=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
+  h+='<div class="grid">'+f(s.n,'işlem')+f((s.wr*100).toFixed(0)+'%','kazanma')+f(s.be,'başabaş')+f(isFinite(s.pf)?s.pf.toFixed(2):'∞','profit factor')+f(s.ex.toFixed(2)+'R','expectancy')+f((s.tot>=0?'+':'')+s.tot.toFixed(1)+'R','toplam')+f((s.usd<0?'−$':'$')+Math.abs(s.usd).toFixed(0),'net, 100 adet')+f(s.dd.toFixed(1)+'R','max DD')+'</div>';
+  h+=`<p class="note">Monte Carlo, 1000 karıştırma: medyan max DD ${s.dd50.toFixed(1)}R, en kötü %5 ${s.dd95.toFixed(1)}R, 10R ve üstü düşüş olasılığı %${s.p10.toFixed(1)}</p>`;
+  h+='<div class="tl">'+L.slice(-10).reverse().map(t=>`<div><span>${esc(t.t.slice(5,16))}</span><span>${esc(t.why)}</span><b style="color:var(${t.R>0.01?'--win':t.R<-0.01?'--loss':'--muted'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
+  el.innerHTML=h;drawEq(L.map(t=>t.R))}
+function run(){if(!N)return;backtest();render();draw()}
 const msg=t=>{document.getElementById('pos').textContent=t};
 async function load(first){
   if(!key){msg('Başlamak için API anahtarını gir.');return}
   try{
-    const r=await fetch('https://api.twelvedata.com/time_series?symbol=QQQ&interval=5min&outputsize=150&apikey='+encodeURIComponent(key));
+    const r=await fetch('https://api.twelvedata.com/time_series?symbol=QQQ&interval=5min&outputsize='+(C.length?150:5000)+'&apikey='+encodeURIComponent(key));
     const j=await r.json();if(j.status!=='ok'){msg('Veri alınamadı: '+(j.message||'bilinmeyen hata'));return}
     const keep=C.length&&entry!=null?C[ei].t:null;
-    C=j.values.slice().reverse().map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close,v:+v.volume||1}));N=C.length;
+    const nw=j.values.slice().reverse().map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close,v:+v.volume||1}));C=C.length?C.filter(k=>k.t<nw[0].t).concat(nw):nw;N=C.length;
     vw();
-    const f=keep?C.findIndex(k=>k.t===keep):-1;ei=f>=0?f:N-25;entry=C[ei].c;
+    const f=keep?C.findIndex(k=>k.t===keep):-1;if(f>=0){ei=f;entry=C[f].c}else{ei=null;entry=null}
     if(first){vn=80;vs=N-50}
-    sim();document.getElementById('s').insertAdjacentText('beforeend',' Güncelleme: '+C[N-1].t)
+    sim();run();document.getElementById('s').insertAdjacentText('beforeend',' Güncelleme: '+C[N-1].t)
   }catch(e){msg('Bağlantı hatası, tekrar denenecek.')}}
 function sim(){if(N<31)return;simT=Date.now();
   const r=[];for(let i=N-30;i<N;i++)r.push(Math.log(C[i].c/C[i-1].c));
   mu=r.reduce((a,b)=>a+b)/r.length;sig=Math.sqrt(r.reduce((a,b)=>a+(b-mu)**2,0)/(r.length-1));
   const m=(drift?mu:0)-sig*sig/2,last=C[N-1].c;P=[];
   for(let j=0;j<NP;j++){let p=last;const a=[p];for(let s=0;s<H;s++){p*=Math.exp(m+sig*rn());a.push(p)}P.push(a)}
-  const above=P.filter(a=>a[H]>entry).length/NP;
-  document.getElementById('pos').textContent=`Long 100 QQQ @ ${entry.toFixed(2)} · son ${last.toFixed(2)}`;
-  document.getElementById('s').innerHTML=`<span class="key" style="background:var(--vwap);margin-left:0"></span>VWAP<span class="key" style="background:rgb(var(--mc))"></span>${NP} yol, ${H} mum<br>σ ${(sig*100).toFixed(3)}% / mum, μ ${(mu*100).toFixed(3)}% / mum. ${H} mum sonra girişin üstünde bitirme: ${(above*100).toFixed(1)}%`;
+  const above=entry==null?null:P.filter(a=>a[H]>entry).length/NP;
+  document.getElementById('pos').textContent=entry==null?`Son ${last.toFixed(2)} · giriş için bir muma dokun`:`Long 100 QQQ @ ${entry.toFixed(2)} · son ${last.toFixed(2)}`;
+  document.getElementById('s').innerHTML=`<span class="key" style="background:var(--vwap);margin-left:0"></span>VWAP<span class="key" style="background:rgb(var(--mc))"></span>${NP} yol, ${H} mum<br>σ ${(sig*100).toFixed(3)}% / mum, μ ${(mu*100).toFixed(3)}% / mum.${above==null?'':` ${H} mum sonra girişin üstünde bitirme: ${(above*100).toFixed(1)}%`}`;
   draw()}
 function draw(){if(!N)return;
   const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;ctx.setTransform(d,0,0,d,0,0);
@@ -97,17 +144,19 @@ function draw(){if(!N)return;
   ctx.strokeStyle=g('--vwap');ctx.lineWidth=1.5;ctx.beginPath();V.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.stroke();
   const last=C[N-1].c;ctx.lineWidth=1;ctx.setLineDash([2,4]);ctx.strokeStyle=g('--muted');
   ctx.beginPath();ctx.moveTo(0,y(last));ctx.lineTo(w-R,y(last));ctx.stroke();
-  ctx.setLineDash([6,5]);ctx.strokeStyle=g('--fg');ctx.beginPath();ctx.moveTo(x(ei),y(entry));ctx.lineTo(w-R,y(entry));ctx.stroke();ctx.setLineDash([]);
+  for(const t of T.concat(openPos?[openPos]:[])){ctx.fillStyle=g('--win');const a=x(t.i),b=y(C[t.i].l)+12;ctx.beginPath();ctx.moveTo(a,b-6);ctx.lineTo(a-5,b+3);ctx.lineTo(a+5,b+3);ctx.fill();
+    if(t.xi!=null){ctx.fillStyle=t.R>0.01?g('--win'):t.R<-0.01?g('--loss'):g('--muted');ctx.fillRect(x(t.xi)-3,y(t.x)-3,6,6)}}
+  if(entry!=null){ctx.setLineDash([6,5]);ctx.strokeStyle=g('--fg');ctx.beginPath();ctx.moveTo(x(ei),y(entry));ctx.lineTo(w-R,y(entry));ctx.stroke();ctx.setLineDash([]);
   ctx.fillStyle=g('--fg');ctx.beginPath();ctx.arc(x(ei),y(entry),4,0,7);ctx.fill();
   const pnl=(last-entry)*PT,txt=(pnl<0?'−':'+')+'$'+Math.abs(pnl).toFixed(2);
   ctx.font='600 13px -apple-system,system-ui,sans-serif';const tw=ctx.measureText(txt).width+16,bx=w-R-tw-8,by=y(entry)-12;
   ctx.fillStyle=pnl<0?g('--loss'):g('--win');ctx.beginPath();ctx.roundRect?ctx.roundRect(bx,by,tw,24,7):ctx.rect(bx,by,tw,24);ctx.fill();
-  ctx.fillStyle='#fff';ctx.fillText(txt,bx+8,y(entry));ctx.restore();
+  ctx.fillStyle='#fff';ctx.fillText(txt,bx+8,y(entry))}ctx.setLineDash([]);ctx.restore();
   ctx.fillStyle=g('--fg');ctx.fillRect(w-R+2,y(last)-9,R-4,18);ctx.fillStyle=g('--bg');ctx.font='11px -apple-system,system-ui,sans-serif';ctx.fillText(last.toFixed(2),w-R+6,y(last))}
 document.getElementById('key').value=key;document.getElementById('fkey').value=fkey;
 document.getElementById('save').onclick=()=>{key=document.getElementById('key').value.trim();fkey=document.getElementById('fkey').value.trim();try{localStorage.setItem('tdkey',key);localStorage.setItem('fhkey',fkey)}catch(e){}load(true);live()};
 let moved=false;cv.addEventListener('touchstart',()=>{moved=false},{passive:true});cv.addEventListener('touchmove',()=>{moved=true},{passive:true});
-cv.addEventListener('click',e=>{if(moved||!N)return;const r=cv.getBoundingClientRect(),i=Math.round(vs+(e.clientX-r.left)/((r.width-62)/vn)-.5);if(i>=0&&i<N){ei=i;entry=C[i].c;sim()}});
+cv.addEventListener('click',e=>{if(moved||!N)return;const r=cv.getBoundingClientRect(),i=Math.round(vs+(e.clientX-r.left)/((r.width-62)/vn)-.5);if(i>=0&&i<N){if(i===ei){ei=null;entry=null}else{ei=i;entry=C[i].c}sim()}});
 document.getElementById('re').onclick=sim;
 document.getElementById('drift').onclick=e=>{drift=!drift;e.target.textContent='Drift: '+(drift?'açık':'kapalı');sim()};
 addEventListener('resize',draw);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
@@ -122,6 +171,8 @@ cv.addEventListener('touchmove',e=>{e.preventDefault();const t=[...e.touches].ma
   else if(t.length===1&&tp.length===1){vs-=(t[0]-tp[0])/cw;clampV();draw()}
   tp=t},{passive:false});
 cv.addEventListener('touchend',e=>{tp=[...e.touches].map(t=>t.clientX)});
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));render()});
+addEventListener('resize',()=>{if(N)render()});
 document.getElementById('fit').onclick=()=>{vs=0;vn=N+H+2;draw()};
 load(true);live();
 setInterval(()=>{if(document.visibilityState==='visible'&&!(ws&&ws.readyState===1))load(false)},60000);
