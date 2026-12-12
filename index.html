@@ -5,9 +5,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>QQQ Chart</title>
 <style>
-:root{--bg:#f6f6f3;--fg:#16181d;--muted:#8b8d93;--grid:#e3e3df;--up:#a3a5aa;--dn:#16181d;--vwap:#c2850c;--mc:47,95,208;--loss:#b4232a;--win:#1f7a46;--btn:#e9e9e5;--box:rgba(22,24,29,.10);--boxl:rgba(22,24,29,.30);
+:root{--bg:#f6f6f3;--fg:#16181d;--muted:#8b8d93;--grid:#e3e3df;--up:#a3a5aa;--dn:#16181d;--vwap:#c2850c;--mc:47,95,208;--loss:#b4232a;--win:#1f7a46;--btn:#e9e9e5;--box:rgba(22,24,29,.14);--boxl:rgba(22,24,29,.40);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root{--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--dn:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;--box:rgba(232,232,230,.10);--boxl:rgba(232,232,230,.30);color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root{--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--dn:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;--box:rgba(232,232,230,.14);--boxl:rgba(232,232,230,.40);color-scheme:dark}}
 html{height:100%}body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif}
 header{padding:14px 16px 6px}
 h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
@@ -38,6 +38,11 @@ const $=id=>document.getElementById(id);
 const lg=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},ls=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const cv=$('c'),ctx=cv.getContext('2d'),H=30,NP=300,PT=100,KR=64,KB=24;
+// ---- AYARLAR (hız ve görünüm) ----
+// defBars: açılışta görünen mum sayısı (78 mum = 1 seans). pan: kaydırma hızı (1 = parmakla aynı).
+// axis: eksen sürükleme hassasiyeti (büyük sayı = yavaş). inertia: bırakınca kayma (0.80 kısa, 0.95 uzun). fling: kayma gücü.
+const CFG={defBars:150,pan:0.8,axis:300,inertia:0.88,fling:0.5,maxFling:3};
+function resetView(){vn=CFG.defBars+H;vs=N-CFG.defBars;ysc=1;ysh=0;yman=false;clampV()}
 let C=[],V=[],N=0,RG=[],T=[],openPos=null,P=[],mu=0,sig=0,drift=true,fan=true,vs=0,vn=90,ysc=1,ysh=0,yman=false,cross=null,ei=null,entry=null,entryT=null,tab='bt',simT=0,raf=0,ws=null,key=lg('tdkey'),fkey=lg('fhkey'),fwdStart='';
 const rn=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
 
@@ -94,7 +99,7 @@ async function load(first){
     const nw=j.values.slice().reverse().map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close,v:+v.volume||1}));
     C=N?C.filter(k=>k.t<nw[0].t).concat(nw):nw;N=C.length;
     if(entryT){const f=C.findIndex(k=>k.t===entryT);if(f>=0){ei=f;entry=C[f].c}else{ei=null;entry=null;entryT=null}}
-    if(first){vn=90;vs=N-60}
+    if(first)resetView();
     vw();sim();run();msg('Son mum: '+C[N-1].t+' (New York)')
   }catch(e){msg('Bağlantı hatası, tekrar denenecek.')}}
 
@@ -174,17 +179,17 @@ let tp=null,zone='',lastTap=0,mv=false,vel=0,lastT=0,inertia=0;
 const pts=e=>[...e.touches].map(t=>[t.clientX,t.clientY]),hyp=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 cv.addEventListener('touchstart',e=>{cancelAnimationFrame(inertia);vel=0;tp=pts(e);mv=false;if(e.touches.length!==1)return;
   const r=cv.getBoundingClientRect(),px=tp[0][0]-r.left,py=tp[0][1]-r.top;zone=px>r.width-KR?'y':py>r.height-KB?'x':'c';
-  const now=Date.now();if(zone!=='c'&&now-lastTap<300){if(zone==='y'){ysc=1;ysh=0;yman=false}else{vn=90;vs=N-60;clampV()}draw()}lastTap=now},{passive:true});
+  const now=Date.now();if(zone!=='c'&&now-lastTap<300){if(zone==='y'){ysc=1;ysh=0;yman=false}else{vn=CFG.defBars+H;vs=N-CFG.defBars;clampV()}draw()}lastTap=now},{passive:true});
 cv.addEventListener('touchmove',e=>{e.preventDefault();const t=pts(e);if(!tp)return;mv=true;gest=true;lastT=performance.now();const r=cv.getBoundingClientRect(),cw=(r.width-KR)/vn;
   if(t.length===2&&tp.length===2){const d0=hyp(tp[0],tp[1]),d1=hyp(t[0],t[1]);if(d0>10&&d1>10)zoomAt(d0/d1,(t[0][0]+t[1][0])/2)}
   else if(t.length===1&&tp.length===1){const dx=t[0][0]-tp[0][0],dy=t[0][1]-tp[0][1];
-    if(zone==='y'){yman=true;ysc=Math.max(.05,Math.min(20,ysc*Math.exp(dy/150)));draw()}
-    else if(zone==='x'){zoomAt(Math.exp(-dx/150),r.left+r.width-KR)}
-    else{vs-=dx/cw;vel=dx/cw;if(yman)ysh+=dy/(r.height-KB-8)*ysc;clampV();draw()}}
+    if(zone==='y'){yman=true;ysc=Math.max(.05,Math.min(20,ysc*Math.exp(dy/CFG.axis)));draw()}
+    else if(zone==='x'){zoomAt(Math.exp(-dx/CFG.axis),r.left+r.width-KR)}
+    else{vs-=dx/cw*CFG.pan;vel=dx/cw*CFG.pan*CFG.fling;if(yman)ysh+=dy/(r.height-KB-8)*ysc;clampV();draw()}}
   tp=t},{passive:false});
 cv.addEventListener('touchend',e=>{tp=pts(e);if(e.touches.length)return;
-  if(performance.now()-lastT>80)vel=0;
-  if(zone==='c'&&Math.abs(vel)>.05){const f=()=>{vel*=.94;vs-=vel;clampV();draw();if(Math.abs(vel)>.02)inertia=requestAnimationFrame(f);else{gest=false;draw()}};inertia=requestAnimationFrame(f)}
+  if(performance.now()-lastT>80)vel=0;vel=Math.max(-CFG.maxFling,Math.min(CFG.maxFling,vel));
+  if(zone==='c'&&Math.abs(vel)>.05){const f=()=>{vel*=CFG.inertia;vs-=vel;clampV();draw();if(Math.abs(vel)>.02)inertia=requestAnimationFrame(f);else{gest=false;draw()}};inertia=requestAnimationFrame(f)}
   else{gest=false;draw()}});
 cv.addEventListener('click',e=>{if(mv||!N)return;const r=cv.getBoundingClientRect();if(e.clientX-r.left>r.width-KR||e.clientY-r.top>r.height-KB)return;
   const i=Math.round(vs+(e.clientX-r.left)/((r.width-KR)/vn)-.5);if(i>=0&&i<N){if(i===ei){ei=null;entry=null;entryT=null}else{ei=i;entry=C[i].c;entryT=C[i].t}sim()}});
@@ -194,7 +199,7 @@ $('save').onclick=()=>{key=$('key').value.trim();fkey=$('fkey').value.trim();ls(
 $('panel').onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;vn=Math.min(vn,60);vs=+r.dataset.i-vn/3;clampV();draw();scrollTo({top:0,behavior:'smooth'})};
 $('drift').onclick=e=>{drift=!drift;e.target.textContent='Drift: '+(drift?'açık':'kapalı');sim()};
 $('re').onclick=sim;
-$('fit').onclick=()=>{vn=90;vs=N-60;ysc=1;ysh=0;yman=false;clampV();draw()};
+$('fit').onclick=()=>{resetView();draw()};
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));render()});
 addEventListener('resize',()=>{if(N){render();draw()}});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(N){render();draw()}});
 load(true);live();
