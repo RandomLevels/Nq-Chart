@@ -26,17 +26,18 @@ input{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;b
 .tabs{display:flex;gap:6px;padding:4px 16px 0}
 #eq{display:block;position:static;width:calc(100% - 32px);height:120px;margin:8px 16px 0}
 #panel{padding:4px 16px 24px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px;margin:8px 0}.grid div{display:flex;flex-direction:column}.grid b{font-size:16px;font-variant-numeric:tabular-nums}.grid span,.note{color:var(--muted);font-size:12px}.note{margin:6px 0}
-.tl{max-height:46vh;overflow:auto}.tl div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--grid);font-variant-numeric:tabular-nums}
+.tl{max-height:46vh;overflow:auto}.tl div{flex-wrap:wrap;display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--grid);font-variant-numeric:tabular-nums}
 </style></head>
 <body>
 <header><h1>QQQ 5 dk <span id="live" style="font-size:13px;font-weight:500"></span></h1><div class="sub" id="pos"></div></header>
 <div class="wrap"><canvas id="c"></canvas></div>
-<div class="bar"><input id="key" placeholder="Twelve Data API anahtarı"><input id="fkey" placeholder="Finnhub API anahtarı (canlı)"><button id="save">Kaydet</button><button id="drift">Drift: açık</button><button id="re">Simülasyonu yenile</button><button id="fit">Görünümü sıfırla</button><button id="cfgb">İşlem ayarları</button></div>
+<div class="bar"><input id="key" placeholder="Twelve Data API anahtarı"><input id="fkey" placeholder="Finnhub API anahtarı (canlı)"><button id="save">Kaydet</button><button id="drift">Drift: açık</button><button id="re">Simülasyonu yenile</button><button id="fit">Görünümü sıfırla</button><button id="cfgb">İşlem ayarları</button><button id="more">Geçmişi uzat</button><button id="cmpb">Hedef karşılaştır</button></div>
 <div id="cfg"></div>
 <div id="s"></div>
 <div class="tabs"><button class="tab on" data-t="bt">Backtest</button><button class="tab" data-t="fw">Forward test</button></div>
 <canvas id="eq"></canvas>
 <div id="panel"></div>
+<div id="cmp" style="padding:0 16px 24px"></div>
 <script>
 const $=id=>document.getElementById(id);
 const lg=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},ls=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
@@ -120,6 +121,23 @@ async function load(first){
     sim();run();msg('Son mum: '+C[N-1].t+' (New York)')
   }catch(e){msg('Bağlantı hatası, tekrar denenecek.')}}
 
+async function more(){
+  if(!key||!N){msg('Önce veri yüklenmeli (API anahtarını gir).');return}
+  const b=$('more');b.disabled=true;
+  try{for(let k=0;k<4;k++){const first=C[0].t;msg('Geçmiş yükleniyor… ('+(k+1)+'/4, en eski gün: '+first.slice(0,10)+')');
+    const r=await fetch('https://api.twelvedata.com/time_series?symbol=QQQ&interval=5min&outputsize=5000&end_date='+encodeURIComponent(first)+'&apikey='+encodeURIComponent(key));
+    const j=await r.json();if(j.status!=='ok'||!j.values||!j.values.length){msg('Daha eski veri alınamadı: '+(j.message||'veri yok'));break}
+    const old=j.values.slice().reverse().map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close,v:+v.volume||1})).filter(v=>v.t<first);
+    if(!old.length){msg('Daha eski veri yok.');break}
+    const n=old.length;C=old.concat(C);N=C.length;vs+=n;if(ei!=null)ei+=n;run();
+    msg('Veri: '+C[0].t.slice(0,10)+' → '+C[N-1].t.slice(0,10)+' ('+N+' mum)')}}
+  catch(e){msg('Bağlantı hatası, geçmiş tam yüklenemedi.')}
+  b.disabled=false}
+function compare(){if(!N)return;const rr0=S.rr,rows=[];
+  for(const rr of [0,2,3,5]){S.rr=rr;backtest();const s=stats(T);if(s)rows.push([rr,s])}
+  S.rr=rr0;const f=(x,d)=>x.toFixed(d);
+  $('cmp').innerHTML='<p class="note">Hedef karşılaştırması (aynı veri, diğer ayarlar aynı):</p><div class="tl">'+rows.map(([rr,s])=>`<div><span>${rr?rr+'R hedef':'Hedef yok'}</span><span>${s.n} işlem · %${(s.wr*100).toFixed(0)} · PF ${isFinite(s.pf)?f(s.pf,2):'∞'}</span><b>${f(s.tot,1)}R · DD ${f(s.dd,1)}R</b></div>`).join('')+'</div>';
+  run()}
 function sim(){if(N<31)return;simT=Date.now();
   const r=[];for(let i=N-30;i<N;i++)r.push(Math.log(C[i].c/C[i-1].c));
   mu=r.reduce((a,b)=>a+b)/r.length;sig=Math.sqrt(r.reduce((a,b)=>a+(b-mu)**2,0)/(r.length-1));
@@ -214,6 +232,7 @@ cv.addEventListener('click',e=>{if(mv||!N)return;const r=cv.getBoundingClientRec
 $('key').value=key;$('fkey').value=fkey;
 $('save').onclick=()=>{key=$('key').value.trim();fkey=$('fkey').value.trim();ls('tdkey',key);ls('fhkey',fkey);load(true);live()};
 $('panel').onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;vn=Math.min(vn,60);vs=+r.dataset.i-vn/3;clampV();draw();scrollTo({top:0,behavior:'smooth'})};
+$('more').onclick=more;$('cmpb').onclick=compare;
 $('cfgb').onclick=()=>$('cfg').classList.toggle('show');
 buildCfg();
 $('drift').onclick=e=>{drift=!drift;e.target.textContent='Drift: '+(drift?'açık':'kapalı');sim()};
