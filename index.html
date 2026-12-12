@@ -52,27 +52,29 @@ const rn=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();retu
 
 /*STRAT*/
 // ORB 5m: ilk 30 dk range (NY 09:30-10:00). 5m mum range üstünde kapanır = kırılım.
-// Sonraki mum range üstüne geri dönüp dokunursa (retest) long. Stop = ATR(14)x0.75 (atrMult). Risk %0.5. Hedef yok (rr=0): çıkış sadece stop ya da gün sonu 15:55. rr>0 yazılırsa 1:rr hedef eklenir.
+// Sonraki mum range üstüne geri dönüp dokunursa (retest) long. Short = aynısının tersi (range altında kapanış + retest). Stop = ATR(14)x0.75 (atrMult). Risk %0.5. Hedef yok (rr=0): çıkış sadece stop ya da gün sonu 15:55. rr>0 yazılırsa 1:rr hedef eklenir.
 // Günde en fazla 2 işlem: ilk işlem stop olursa re-entry (yeni kırılım mumu + retest). 3. işlem yok.
 // Gerçekçi işlem ayarları (uygulamadaki "İşlem ayarları" bölümünden değişir):
 // mode: 'risk' (hesabın risk %'si kadar adet) ya da 'fixed' (sabit adet). maxLev: en fazla kaldıraç (0 = sınırsız).
 // comm: komisyon $/adet/yön, slip: slipaj $/adet/yön (girişte ve çıkışta).
-const S={risk:0.005,rr:0,atrN:14,atrMult:0.75,eq0:100000,mode:'risk',fixed:100,maxLev:4,comm:0.005,slip:0.01};
+const S={risk:0.005,rr:0,atrN:14,atrMult:0.75,eq0:100000,mode:'risk',dirs:'both',fixed:100,maxLev:4,comm:0.005,slip:0.01};
 function atrAt(i){if(i<=S.atrN)return 0;let s=0;for(let j=i-S.atrN;j<i;j++){const p=C[j-1].c;s+=Math.max(C[j].h-C[j].l,Math.abs(C[j].h-p),Math.abs(C[j].l-p))}return s/S.atrN}
-function backtest(){T=[];RG=[];let day='',orh=0,orl=0,orn=0,brk=false,done=false,pos=null,eq=S.eq0,g=null,nt=0;
-  const cl=(x,i,why)=>{const usd=(x-S.slip-pos.e)*pos.sh-2*S.comm*pos.sh;eq+=usd;T.push({t:C[pos.i].t,i:pos.i,xi:i,e:pos.e,st:pos.st,tp:pos.tp,x,why,R:usd/(pos.r*pos.sh),usd,sh:pos.sh,cap:pos.cap});pos=null;if(why==='stop'&&nt<2)brk=false;else done=true};
+function backtest(){T=[];RG=[];let day='',orh=0,orl=0,orn=0,bu=false,bd=false,done=false,pos=null,eq=S.eq0,g=null,nt=0;
+  const cl=(x,i,why)=>{const usd=(pos.dir*(x-pos.e)-S.slip)*pos.sh-2*S.comm*pos.sh;eq+=usd;T.push({t:C[pos.i].t,i:pos.i,xi:i,e:pos.e,st:pos.st,tp:pos.tp,x,why,R:usd/(pos.r*pos.sh),usd,sh:pos.sh,cap:pos.cap,dir:pos.dir});pos=null;if(why==='stop'&&nt<2){bu=false;bd=false}else done=true};
   const lim=(typeof bucket==='function'&&C[N-1].t<bucket(Date.now()))?N:N-1;
   for(let i=1;i<lim;i++){const k=C[i],d=k.t.slice(0,10),hm=k.t.slice(11,16);
-    if(d!==day){if(pos)cl(C[i-1].c,i-1,'gün sonu');day=d;orh=-Infinity;orl=Infinity;orn=0;brk=false;done=false;nt=0;g={d,i0:i,i1:i,h:0,l:0,ok:false};RG.push(g)}
+    if(d!==day){if(pos)cl(C[i-1].c,i-1,'gün sonu');day=d;orh=-Infinity;orl=Infinity;orn=0;bu=false;bd=false;done=false;nt=0;g={d,i0:i,i1:i,h:0,l:0,ok:false};RG.push(g)}
     g.i1=i;
     if(hm<'10:00'){if(hm>='09:30'){orh=Math.max(orh,k.h);orl=Math.min(orl,k.l);orn++;g.h=orh;g.l=orl;g.ir=i;g.ok=orn===6}continue}
-    if(pos){if(k.l<=pos.st)cl(pos.st,i,'stop');else if(k.h>=pos.tp)cl(pos.tp,i,S.rr+'R hedef');else if(hm>='15:55')cl(k.c,i,'gün sonu');continue}
+    if(pos){const L=pos.dir>0;if(L?k.l<=pos.st:k.h>=pos.st)cl(pos.st,i,'stop');else if(isFinite(pos.tp)&&(L?k.h>=pos.tp:k.l<=pos.tp))cl(pos.tp,i,S.rr+'R hedef');else if(hm>='15:55')cl(k.c,i,'gün sonu');continue}
     if(done||!g.ok||hm>='15:30')continue;
-    if(!brk){if(k.c>orh)brk=true;continue}
-    if(k.l<=orh){const a=atrAt(i)*S.atrMult;if(a>0){const e=orh+S.slip,st=orh-a,r=e-st;
+    const okL=S.dirs!=='short',okS=S.dirs!=='long';let side=0;
+    if(bu&&okL&&k.l<=orh)side=1;else if(bd&&okS&&k.h>=orl)side=-1;
+    if(side){const a=atrAt(i)*S.atrMult;if(a>0){const lv=side>0?orh:orl,e=lv+side*S.slip,st=lv-side*a,r=Math.abs(e-st);
       let sh=S.mode==='fixed'?Math.floor(S.fixed):Math.floor(eq*S.risk/(r+S.slip+2*S.comm)),cap=false;
       if(S.maxLev>0){const m=Math.floor(eq*S.maxLev/e);if(sh>m){sh=m;cap=true}}
-      if(sh>0){pos={i,e,st,r,tp:S.rr>0?e+S.rr*r:Infinity,sh,cap};nt++;if(k.l<=pos.st)cl(pos.st,i,'stop')}}}}
+      if(sh>0){pos={i,e,st,r,tp:S.rr>0?e+side*S.rr*r:side*Infinity,sh,cap,dir:side};nt++;if(side>0?k.l<=pos.st:k.h>=pos.st)cl(pos.st,i,'stop')}}}
+    else{if(k.c>orh){if(okL)bu=true;bd=false}else if(k.c<orl){if(okS)bd=true;bu=false}}}
   openPos=pos}
 function shuf(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
 function mdd(a){let e=0,p=0,m=0;for(const r of a){e+=r;p=Math.max(p,e);m=Math.max(m,p-e)}return m}
@@ -84,9 +86,9 @@ function stats(L){const R=L.map(t=>t.R),n=R.length;if(!n)return null;
 /*END*/
 try{Object.assign(S,JSON.parse(lg('cfg4')||'{}'))}catch(e){}
 const CF=[['eq0','Hesap ($)'],['risk','Risk (% hesap)',100],['fixed','Sabit adet'],['maxLev','Maks kaldıraç (x, 0 = sınırsız)'],['comm','Komisyon ($/adet/yön)'],['slip','Slipaj ($/adet/yön)'],['atrMult','ATR çarpanı (stop)'],['rr','Hedef RR (0 = yok)']];
-function buildCfg(){$('cfg').innerHTML='<label>Pozisyon boyutu<select id="c_mode"><option value="risk">Risk %</option><option value="fixed">Sabit adet</option></select></label>'+CF.map(([k,n,m])=>`<label>${n}<input id="c_${k}" inputmode="decimal" value="${m?+(S[k]*m).toFixed(4):S[k]}"></label>`).join('')+'<button id="c_ok">Uygula</button>';
-  $('c_mode').value=S.mode;
-  $('c_ok').onclick=()=>{S.mode=$('c_mode').value;for(const [k,,m] of CF){const v=parseFloat(String($('c_'+k).value).replace(',','.'));if(isFinite(v)&&v>=0)S[k]=m?v/m:v}
+function buildCfg(){$('cfg').innerHTML='<label>Yön<select id="c_dirs"><option value="both">Long + Short</option><option value="long">Sadece long</option><option value="short">Sadece short</option></select></label><label>Pozisyon boyutu<select id="c_mode"><option value="risk">Risk %</option><option value="fixed">Sabit adet</option></select></label>'+CF.map(([k,n,m])=>`<label>${n}<input id="c_${k}" inputmode="decimal" value="${m?+(S[k]*m).toFixed(4):S[k]}"></label>`).join('')+'<button id="c_ok">Uygula</button>';
+  $('c_mode').value=S.mode;$('c_dirs').value=S.dirs;
+  $('c_ok').onclick=()=>{S.mode=$('c_mode').value;S.dirs=$('c_dirs').value;for(const [k,,m] of CF){const v=parseFloat(String($('c_'+k).value).replace(',','.'));if(isFinite(v)&&v>=0)S[k]=m?v/m:v}
     if(S.eq0<=0)S.eq0=100000;if(S.atrMult<=0)S.atrMult=.75;if(S.risk<=0)S.risk=.005;ls('cfg4',JSON.stringify(S));run()}}
 
 const nyFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -154,12 +156,12 @@ function paint(){if(!N)return;
   if(sf){ctx.strokeStyle=`rgba(${g('--mc')},0.06)`;P.forEach((a,j)=>{if(gest&&j%4)return;ctx.beginPath();a.forEach((p,s)=>s?ctx.lineTo(x(N-1+s),y(p)):ctx.moveTo(x(N-1),y(p)));ctx.stroke()})}
   C.forEach((k,i)=>{if(i<vs-1||i>vs+vn)return;const c=k.c>=k.o?cu:cd,xx=x(i);ctx.strokeStyle=ctx.fillStyle=c;
     ctx.beginPath();ctx.moveTo(xx,y(k.h));ctx.lineTo(xx,y(k.l));ctx.stroke();const t=y(Math.max(k.o,k.c)),b=y(Math.min(k.o,k.c));ctx.fillRect(xx-cw*.36,t,cw*.72,Math.max(1,b-t))});
-  const arrow=(xe,i)=>{const a=y(C[i].l)+14;ctx.beginPath();ctx.moveTo(xe,a-8);ctx.lineTo(xe-6,a+3);ctx.lineTo(xe+6,a+3);ctx.closePath();ctx.fill()};
+  const arrow=(xe,i,dr)=>{ctx.beginPath();if(dr>0){const a=y(C[i].l)+14;ctx.moveTo(xe,a-8);ctx.lineTo(xe-6,a+3);ctx.lineTo(xe+6,a+3)}else{const a=y(C[i].h)-14;ctx.moveTo(xe,a+8);ctx.lineTo(xe-6,a-3);ctx.lineTo(xe+6,a-3)}ctx.closePath();ctx.fill()};
   for(const t of T){if(t.xi<vs-1||t.i>vs+vn)continue;const c=t.R>0?up:dn,xe=x(t.i),xx=x(t.xi);ctx.strokeStyle=ctx.fillStyle=c;
     ctx.lineWidth=1.5;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(xe,y(t.e));ctx.lineTo(xx,y(t.x));ctx.stroke();ctx.setLineDash([]);ctx.lineWidth=1;
-    arrow(xe,t.i);ctx.beginPath();ctx.arc(xx,y(t.x),3.5,0,7);ctx.fill();
+    arrow(xe,t.i,t.dir);ctx.beginPath();ctx.arc(xx,y(t.x),3.5,0,7);ctx.fill();
     ctx.font='600 11px -apple-system,system-ui,sans-serif';ctx.textAlign='center';ctx.fillText((t.R>=0?'+':'')+t.R.toFixed(1)+'R',xx,y(t.x)+(t.R>0?-10:12));ctx.textAlign='left';ctx.font='11px -apple-system,system-ui,sans-serif'}
-  if(openPos){ctx.fillStyle=up;arrow(x(openPos.i),openPos.i)}
+  if(openPos){ctx.fillStyle=up;arrow(x(openPos.i),openPos.i,openPos.dir)}
   const last=C[N-1].c,lc=g('--muted');ctx.setLineDash([2,3]);ctx.strokeStyle=lc;ctx.beginPath();ctx.moveTo(0,y(last));ctx.lineTo(pw,y(last));ctx.stroke();
   if(entry!=null){ctx.setLineDash([6,5]);ctx.strokeStyle=g('--fg');ctx.beginPath();ctx.moveTo(x(ei),y(entry));ctx.lineTo(pw,y(entry));ctx.stroke();ctx.setLineDash([]);
     ctx.fillStyle=g('--fg');ctx.beginPath();ctx.arc(x(ei),y(entry),4,0,7);ctx.fill();
@@ -175,15 +177,15 @@ function drawEq(R){const c=$('eq'),q=c.getContext('2d'),d=devicePixelRatio||1,w=
   q.strokeStyle=g('--axis');q.beginPath();q.moveTo(0,Y(0));q.lineTo(w,Y(0));q.stroke();
   for(let k=all.length-1;k>=0;k--){q.strokeStyle=k?`rgba(${g('--mc')},0.14)`:g('--fg');q.lineWidth=k?1:2;q.beginPath();all[k].forEach((v,i)=>i?q.lineTo(X(i),Y(v)):q.moveTo(X(i),Y(v)));q.stroke()}}
 function render(){const L=tab==='bt'?T:T.filter(t=>t.t>=fwdStart),s=stats(L),el=$('panel');let h='';
-  h+=`<p class="note">ORB 5 dk · range ilk 30 dk · kırılım mum kapanışı + retest girişi · stop ATR(14)×${S.atrMult} · ${S.rr>0?'hedef '+S.rr+'R':'hedef yok, gün sonu 15:55 çıkış'} · sadece long · günde en fazla 2 işlem (ilk stoptan sonra re-entry)</p><p class="note">Adet: ${S.mode==='fixed'?'sabit '+S.fixed:'risk %'+(S.risk*100).toFixed(2)} · kaldıraç sınırı ${S.maxLev||'yok'}x · komisyon $${S.comm}/adet/yön · slipaj $${S.slip}/adet/yön</p>`;
+  h+=`<p class="note">ORB 5 dk · range ilk 30 dk · kırılım mum kapanışı + retest girişi · stop ATR(14)×${S.atrMult} · ${S.rr>0?'hedef '+S.rr+'R':'hedef yok, gün sonu 15:55 çıkış'} · ${S.dirs==='long'?'sadece long':S.dirs==='short'?'sadece short':'long ve short'} · günde en fazla 2 işlem (ilk stoptan sonra re-entry)</p><p class="note">Adet: ${S.mode==='fixed'?'sabit '+S.fixed:'risk %'+(S.risk*100).toFixed(2)} · kaldıraç sınırı ${S.maxLev||'yok'}x · komisyon $${S.comm}/adet/yön · slipaj $${S.slip}/adet/yön</p>`;
   if(tab==='fw')h+=`<p class="note">Forward test ${esc(fwdStart)} (New York saati) itibarıyla işliyor.</p>`;
-  if(openPos)h+=`<p class="note">Açık long ${openPos.sh} adet @ ${openPos.e.toFixed(2)}, stop ${openPos.st.toFixed(2)}${isFinite(openPos.tp)?', hedef '+openPos.tp.toFixed(2):', gün sonu çıkış'}</p>`;
+  if(openPos)h+=`<p class="note">Açık ${openPos.dir>0?'long':'short'} ${openPos.sh} adet @ ${openPos.e.toFixed(2)}, stop ${openPos.st.toFixed(2)}${isFinite(openPos.tp)?', hedef '+openPos.tp.toFixed(2):', gün sonu çıkış'}</p>`;
   if(!s){el.innerHTML=h+'<p class="note">Henüz kapanmış işlem yok.</p>';drawEq([]);return}
   const f=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
   h+='<div class="grid">'+f(s.n,'işlem')+f((s.wr*100).toFixed(0)+'%','kazanma')+f(isFinite(s.pf)?s.pf.toFixed(2):'∞','profit factor')+f(s.ex.toFixed(2)+'R','expectancy')+f((s.tot>=0?'+':'')+s.tot.toFixed(1)+'R','toplam')+f((s.ret>=0?'+':'')+s.ret.toFixed(1)+'%','getiri ($100k)')+f(s.dd.toFixed(1)+'R','max DD')+f(s.sh,'ort. adet')+'</div>';
   const cp=L.filter(t=>t.cap).length;if(cp)h+=`<p class="note">${cp}/${s.n} işlemde kaldıraç sınırı yüzünden adet düşürüldü, gerçek risk hedefin altında kaldı.</p>`;
   h+=`<p class="note">İşleme dokununca grafikte gösterir. Monte Carlo, 1000 karıştırma: medyan max DD ${s.dd50.toFixed(1)}R, en kötü %5 ${s.dd95.toFixed(1)}R, 10R ve üstü düşüş olasılığı %${s.p10.toFixed(1)}</p>`;
-  h+='<div class="tl">'+L.slice(-30).reverse().map(t=>`<div data-i="${t.i}" style="cursor:pointer"><span>${esc(t.t.slice(5,16))}</span><span>${esc(t.why)}${t.cap?' · kaldıraç sınırı':''}</span><b style="color:var(${t.R>0?'--win':'--loss'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
+  h+='<div class="tl">'+L.slice(-30).reverse().map(t=>`<div data-i="${t.i}" style="cursor:pointer"><span>${esc(t.t.slice(5,16))}</span><span>${t.dir<0?'short':'long'} · ${esc(t.why)}${t.cap?' · kaldıraç sınırı':''}</span><b style="color:var(${t.R>0?'--win':'--loss'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
   el.innerHTML=h;drawEq(L.map(t=>t.R))}
 function run(){if(!N)return;backtest();render();draw()}
 
