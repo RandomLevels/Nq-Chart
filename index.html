@@ -18,6 +18,9 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 button{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 14px;background:var(--btn);color:var(--fg)}
 input{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;background:var(--btn);color:var(--fg);flex:1;min-width:150px}
 .tab.on{background:var(--fg);color:var(--bg)}
+#cfg{display:none;padding:6px 16px;grid-template-columns:1fr 1fr;gap:8px}#cfg.show{display:grid}
+#cfg label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}#cfg input,#cfg select{min-width:0;font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;background:var(--btn);color:var(--fg)}
+.tab.on2{background:var(--fg);color:var(--bg)}
 #s{color:var(--muted);font-size:12px;padding:4px 16px 12px;font-variant-numeric:tabular-nums}
 .key{display:inline-block;width:10px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
 .tabs{display:flex;gap:6px;padding:4px 16px 0}
@@ -28,7 +31,8 @@ input{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;b
 <body>
 <header><h1>QQQ 5 dk <span id="live" style="font-size:13px;font-weight:500"></span></h1><div class="sub" id="pos"></div></header>
 <div class="wrap"><canvas id="c"></canvas></div>
-<div class="bar"><input id="key" placeholder="Twelve Data API anahtarı"><input id="fkey" placeholder="Finnhub API anahtarı (canlı)"><button id="save">Kaydet</button><button id="drift">Drift: açık</button><button id="re">Simülasyonu yenile</button><button id="fit">Görünümü sıfırla</button></div>
+<div class="bar"><input id="key" placeholder="Twelve Data API anahtarı"><input id="fkey" placeholder="Finnhub API anahtarı (canlı)"><button id="save">Kaydet</button><button id="drift">Drift: açık</button><button id="re">Simülasyonu yenile</button><button id="fit">Görünümü sıfırla</button><button id="cfgb">İşlem ayarları</button></div>
+<div id="cfg"></div>
 <div id="s"></div>
 <div class="tabs"><button class="tab on" data-t="bt">Backtest</button><button class="tab" data-t="fw">Forward test</button></div>
 <canvas id="eq"></canvas>
@@ -48,21 +52,26 @@ const rn=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();retu
 
 /*STRAT*/
 // ORB 5m: ilk 30 dk range (NY 09:30-10:00). 5m mum range üstünde kapanır = kırılım.
-// Sonraki mum range üstüne geri dönüp dokunursa (retest) long. Stop = ATR(14)x1. Risk %0.5. Hedef 3R.
+// Sonraki mum range üstüne geri dönüp dokunursa (retest) long. Stop = ATR(14)x0.75 (atrMult). Risk %0.5. Hedef 1:2 RR (rr).
 // Günde en fazla 2 işlem: ilk işlem stop olursa re-entry (yeni kırılım mumu + retest). 3. işlem yok.
-const S={risk:0.005,rr:3,atrN:14,atrMult:1,eq0:100000};
+// Gerçekçi işlem ayarları (uygulamadaki "İşlem ayarları" bölümünden değişir):
+// mode: 'risk' (hesabın risk %'si kadar adet) ya da 'fixed' (sabit adet). maxLev: en fazla kaldıraç (0 = sınırsız).
+// comm: komisyon $/adet/yön, slip: slipaj $/adet/yön (girişte ve çıkışta).
+const S={risk:0.005,rr:2,atrN:14,atrMult:0.75,eq0:100000,mode:'risk',fixed:100,maxLev:4,comm:0.005,slip:0.01};
 function atrAt(i){if(i<=S.atrN)return 0;let s=0;for(let j=i-S.atrN;j<i;j++){const p=C[j-1].c;s+=Math.max(C[j].h-C[j].l,Math.abs(C[j].h-p),Math.abs(C[j].l-p))}return s/S.atrN}
 function backtest(){T=[];RG=[];let day='',orh=0,orl=0,orn=0,brk=false,done=false,pos=null,eq=S.eq0,g=null,nt=0;
-  const cl=(x,i,why)=>{const usd=(x-pos.e)*pos.sh;eq+=usd;T.push({t:C[pos.i].t,i:pos.i,xi:i,e:pos.e,st:pos.st,tp:pos.tp,x,why,R:(x-pos.e)/pos.r,usd,sh:pos.sh});pos=null;if(why==='stop'&&nt<2)brk=false;else done=true};
+  const cl=(x,i,why)=>{const usd=(x-S.slip-pos.e)*pos.sh-2*S.comm*pos.sh;eq+=usd;T.push({t:C[pos.i].t,i:pos.i,xi:i,e:pos.e,st:pos.st,tp:pos.tp,x,why,R:usd/(pos.r*pos.sh),usd,sh:pos.sh,cap:pos.cap});pos=null;if(why==='stop'&&nt<2)brk=false;else done=true};
   for(let i=1;i<N-1;i++){const k=C[i],d=k.t.slice(0,10),hm=k.t.slice(11,16);
     if(d!==day){if(pos)cl(C[i-1].c,i-1,'gün sonu');day=d;orh=-Infinity;orl=Infinity;orn=0;brk=false;done=false;nt=0;g={d,i0:i,i1:i,h:0,l:0,ok:false};RG.push(g)}
     g.i1=i;
     if(hm<'10:00'){if(hm>='09:30'){orh=Math.max(orh,k.h);orl=Math.min(orl,k.l);orn++;g.h=orh;g.l=orl;g.ir=i;g.ok=orn===6}continue}
-    if(pos){if(k.l<=pos.st)cl(pos.st,i,'stop');else if(k.h>=pos.tp)cl(pos.tp,i,'3R hedef');else if(hm>='15:55')cl(k.c,i,'gün sonu');continue}
+    if(pos){if(k.l<=pos.st)cl(pos.st,i,'stop');else if(k.h>=pos.tp)cl(pos.tp,i,S.rr+'R hedef');else if(hm>='15:55')cl(k.c,i,'gün sonu');continue}
     if(done||!g.ok||hm>='15:30')continue;
     if(!brk){if(k.c>orh)brk=true;continue}
-    if(k.l<=orh){const r=atrAt(i)*S.atrMult;if(r>0){const e=orh,sh=Math.floor(eq*S.risk/r);
-      if(sh>0){pos={i,e,st:e-r,r,tp:e+S.rr*r,sh};nt++;if(k.l<=pos.st)cl(pos.st,i,'stop')}}}}
+    if(k.l<=orh){const a=atrAt(i)*S.atrMult;if(a>0){const e=orh+S.slip,st=orh-a,r=e-st;
+      let sh=S.mode==='fixed'?Math.floor(S.fixed):Math.floor(eq*S.risk/(r+S.slip+2*S.comm)),cap=false;
+      if(S.maxLev>0){const m=Math.floor(eq*S.maxLev/e);if(sh>m){sh=m;cap=true}}
+      if(sh>0){pos={i,e,st,r,tp:e+S.rr*r,sh,cap};nt++;if(k.l<=pos.st)cl(pos.st,i,'stop')}}}}
   openPos=pos}
 function shuf(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
 function mdd(a){let e=0,p=0,m=0;for(const r of a){e+=r;p=Math.max(p,e);m=Math.max(m,p-e)}return m}
@@ -72,6 +81,12 @@ function stats(L){const R=L.map(t=>t.R),n=R.length;if(!n)return null;
   const usd=L.reduce((a,t)=>a+t.usd,0);
   return{n,wr:w.length/n,pf:gl?gw/gl:Infinity,ex:tot/n,tot,ret:usd/S.eq0*100,dd:mdd(R),dd50:mc[Math.floor(mc.length*.5)],dd95:mc[Math.floor(mc.length*.95)],p10:mc.filter(m=>m>=10).length/10,sh:Math.round(L.reduce((a,t)=>a+t.sh,0)/n)}}
 /*END*/
+try{Object.assign(S,JSON.parse(lg('cfg3')||'{}'))}catch(e){}
+const CF=[['eq0','Hesap ($)'],['risk','Risk (% hesap)',100],['fixed','Sabit adet'],['maxLev','Maks kaldıraç (x, 0 = sınırsız)'],['comm','Komisyon ($/adet/yön)'],['slip','Slipaj ($/adet/yön)'],['atrMult','ATR çarpanı (stop)'],['rr','Hedef RR']];
+function buildCfg(){$('cfg').innerHTML='<label>Pozisyon boyutu<select id="c_mode"><option value="risk">Risk %</option><option value="fixed">Sabit adet</option></select></label>'+CF.map(([k,n,m])=>`<label>${n}<input id="c_${k}" inputmode="decimal" value="${m?+(S[k]*m).toFixed(4):S[k]}"></label>`).join('')+'<button id="c_ok">Uygula</button>';
+  $('c_mode').value=S.mode;
+  $('c_ok').onclick=()=>{S.mode=$('c_mode').value;for(const [k,,m] of CF){const v=parseFloat(String($('c_'+k).value).replace(',','.'));if(isFinite(v)&&v>=0)S[k]=m?v/m:v}
+    if(S.eq0<=0)S.eq0=100000;if(S.rr<=0)S.rr=2;if(S.atrMult<=0)S.atrMult=.75;if(S.risk<=0)S.risk=.005;ls('cfg3',JSON.stringify(S));run()}}
 
 function vw(){let pv=0,vv=0,day='';V=C.map(k=>{const d=k.t.slice(0,10);if(d!==day){day=d;pv=0;vv=0}pv+=(k.h+k.l+k.c)/3*k.v;vv+=k.v;return pv/vv})}
 const nyFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -161,14 +176,15 @@ function drawEq(R){const c=$('eq'),q=c.getContext('2d'),d=devicePixelRatio||1,w=
   q.strokeStyle=g('--axis');q.beginPath();q.moveTo(0,Y(0));q.lineTo(w,Y(0));q.stroke();
   for(let k=all.length-1;k>=0;k--){q.strokeStyle=k?`rgba(${g('--mc')},0.14)`:g('--fg');q.lineWidth=k?1:2;q.beginPath();all[k].forEach((v,i)=>i?q.lineTo(X(i),Y(v)):q.moveTo(X(i),Y(v)));q.stroke()}}
 function render(){const L=tab==='bt'?T:T.filter(t=>t.t>=fwdStart),s=stats(L),el=$('panel');let h='';
-  h+=`<p class="note">ORB 5 dk · range ilk 30 dk · kırılım mum kapanışı + retest girişi · stop ATR(14) · risk %0.5 · hedef 3R · sadece long · günde en fazla 2 işlem (ilk stoptan sonra re-entry)</p>`;
+  h+=`<p class="note">ORB 5 dk · range ilk 30 dk · kırılım mum kapanışı + retest girişi · stop ATR(14)×${S.atrMult} · hedef ${S.rr}R · sadece long · günde en fazla 2 işlem (ilk stoptan sonra re-entry)</p><p class="note">Adet: ${S.mode==='fixed'?'sabit '+S.fixed:'risk %'+(S.risk*100).toFixed(2)} · kaldıraç sınırı ${S.maxLev||'yok'}x · komisyon $${S.comm}/adet/yön · slipaj $${S.slip}/adet/yön</p>`;
   if(tab==='fw')h+=`<p class="note">Forward test ${esc(fwdStart)} (New York saati) itibarıyla işliyor.</p>`;
   if(openPos)h+=`<p class="note">Açık long ${openPos.sh} adet @ ${openPos.e.toFixed(2)}, stop ${openPos.st.toFixed(2)}, hedef ${openPos.tp.toFixed(2)}</p>`;
   if(!s){el.innerHTML=h+'<p class="note">Henüz kapanmış işlem yok.</p>';drawEq([]);return}
   const f=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
   h+='<div class="grid">'+f(s.n,'işlem')+f((s.wr*100).toFixed(0)+'%','kazanma')+f(isFinite(s.pf)?s.pf.toFixed(2):'∞','profit factor')+f(s.ex.toFixed(2)+'R','expectancy')+f((s.tot>=0?'+':'')+s.tot.toFixed(1)+'R','toplam')+f((s.ret>=0?'+':'')+s.ret.toFixed(1)+'%','getiri ($100k)')+f(s.dd.toFixed(1)+'R','max DD')+f(s.sh,'ort. adet')+'</div>';
+  const cp=L.filter(t=>t.cap).length;if(cp)h+=`<p class="note">${cp}/${s.n} işlemde kaldıraç sınırı yüzünden adet düşürüldü, gerçek risk hedefin altında kaldı.</p>`;
   h+=`<p class="note">İşleme dokununca grafikte gösterir. Monte Carlo, 1000 karıştırma: medyan max DD ${s.dd50.toFixed(1)}R, en kötü %5 ${s.dd95.toFixed(1)}R, 10R ve üstü düşüş olasılığı %${s.p10.toFixed(1)}</p>`;
-  h+='<div class="tl">'+L.slice(-30).reverse().map(t=>`<div data-i="${t.i}" style="cursor:pointer"><span>${esc(t.t.slice(5,16))}</span><span>${esc(t.why)}</span><b style="color:var(${t.R>0?'--win':'--loss'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
+  h+='<div class="tl">'+L.slice(-30).reverse().map(t=>`<div data-i="${t.i}" style="cursor:pointer"><span>${esc(t.t.slice(5,16))}</span><span>${esc(t.why)}${t.cap?' · kaldıraç sınırı':''}</span><b style="color:var(${t.R>0?'--win':'--loss'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
   el.innerHTML=h;drawEq(L.map(t=>t.R))}
 function run(){if(!N)return;backtest();render();draw()}
 
@@ -197,6 +213,8 @@ cv.addEventListener('click',e=>{if(mv||!N)return;const r=cv.getBoundingClientRec
 $('key').value=key;$('fkey').value=fkey;
 $('save').onclick=()=>{key=$('key').value.trim();fkey=$('fkey').value.trim();ls('tdkey',key);ls('fhkey',fkey);load(true);live()};
 $('panel').onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;vn=Math.min(vn,60);vs=+r.dataset.i-vn/3;clampV();draw();scrollTo({top:0,behavior:'smooth'})};
+$('cfgb').onclick=()=>$('cfg').classList.toggle('show');
+buildCfg();
 $('drift').onclick=e=>{drift=!drift;e.target.textContent='Drift: '+(drift?'açık':'kapalı');sim()};
 $('re').onclick=sim;
 $('fit').onclick=()=>{resetView();draw()};
