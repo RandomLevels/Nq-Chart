@@ -5,9 +5,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>QQQ Chart</title>
 <style>
-:root{--bg:#f6f6f3;--fg:#16181d;--muted:#8b8d93;--grid:#e3e3df;--up:#a3a5aa;--dn:#16181d;--vwap:#c2850c;--mc:47,95,208;--loss:#b4232a;--win:#1f7a46;--btn:#e9e9e5;
+:root{--bg:#f6f6f3;--fg:#16181d;--muted:#8b8d93;--grid:#e3e3df;--up:#a3a5aa;--dn:#16181d;--vwap:#c2850c;--mc:47,95,208;--loss:#b4232a;--win:#1f7a46;--btn:#e9e9e5;--box:rgba(22,24,29,.10);--boxl:rgba(22,24,29,.30);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root{--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--dn:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root{--bg:#121317;--fg:#e8e8e6;--muted:#7a7c82;--grid:#24262b;--up:#5d6067;--dn:#e8e8e6;--vwap:#e0a43a;--mc:110,155,255;--loss:#e0545a;--win:#3fb874;--btn:#1f2126;--box:rgba(232,232,230,.10);--boxl:rgba(232,232,230,.30);color-scheme:dark}}
 html{height:100%}body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif}
 header{padding:14px 16px 6px}
 h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
@@ -23,7 +23,7 @@ input{font:inherit;font-size:14px;border:0;border-radius:10px;padding:9px 12px;b
 .tabs{display:flex;gap:6px;padding:4px 16px 0}
 #eq{display:block;position:static;width:calc(100% - 32px);height:120px;margin:8px 16px 0}
 #panel{padding:4px 16px 24px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px;margin:8px 0}.grid div{display:flex;flex-direction:column}.grid b{font-size:16px;font-variant-numeric:tabular-nums}.grid span,.note{color:var(--muted);font-size:12px}.note{margin:6px 0}
-.tl div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--grid);font-variant-numeric:tabular-nums}
+.tl{max-height:46vh;overflow:auto}.tl div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--grid);font-variant-numeric:tabular-nums}
 </style></head>
 <body>
 <header><h1>QQQ 5 dk <span id="live" style="font-size:13px;font-weight:500"></span></h1><div class="sub" id="pos"></div></header>
@@ -52,7 +52,7 @@ function backtest(){T=[];RG=[];let day='',orh=0,orl=0,orn=0,brk=false,done=false
   for(let i=1;i<N-1;i++){const k=C[i],d=k.t.slice(0,10),hm=k.t.slice(11,16);
     if(d!==day){if(pos)cl(C[i-1].c,i-1,'gün sonu');day=d;orh=-Infinity;orl=Infinity;orn=0;brk=false;done=false;nt=0;g={d,i0:i,i1:i,h:0,l:0,ok:false};RG.push(g)}
     g.i1=i;
-    if(hm<'10:00'){if(hm>='09:30'){orh=Math.max(orh,k.h);orl=Math.min(orl,k.l);orn++;g.h=orh;g.l=orl;g.ok=orn===6}continue}
+    if(hm<'10:00'){if(hm>='09:30'){orh=Math.max(orh,k.h);orl=Math.min(orl,k.l);orn++;g.h=orh;g.l=orl;g.ir=i;g.ok=orn===6}continue}
     if(pos){if(k.l<=pos.st)cl(pos.st,i,'stop');else if(k.h>=pos.tp)cl(pos.tp,i,'3R hedef');else if(hm>='15:55')cl(k.c,i,'gün sonu');continue}
     if(done||!g.ok||hm>='15:30')continue;
     if(!brk){if(k.c>orh)brk=true;continue}
@@ -125,16 +125,22 @@ function paint(){if(!N)return;
   ctx.textAlign='left';ctx.strokeStyle=g('--grid');ctx.beginPath();ctx.moveTo(0,ph);ctx.lineTo(pw,ph);ctx.stroke();
   ctx.save();ctx.beginPath();ctx.rect(0,0,pw,ph);ctx.clip();
   const ac='rgb('+g('--mc')+')',cu=g('--up'),cd=g('--dn'),up=g('--win'),dn=g('--loss');
-  for(const r of RG){if(!r.ok||r.i1<vs||r.i0>vs+vn)continue;const x0=x(r.i0)-cw/2,x1=x(r.i1)+cw/2;
-    ctx.globalAlpha=.07;ctx.fillStyle=ac;ctx.fillRect(x0,y(r.h),x1-x0,y(r.l)-y(r.h));ctx.globalAlpha=.5;ctx.strokeStyle=ac;ctx.setLineDash([4,4]);
-    ctx.beginPath();ctx.moveTo(x0,y(r.h));ctx.lineTo(x1,y(r.h));ctx.moveTo(x0,y(r.l));ctx.lineTo(x1,y(r.l));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1}
+  for(const r of RG){if(!r.ok||r.i1<vs||r.i0>vs+vn)continue;const x0=x(r.i0)-cw/2,x1=x(r.ir)+cw/2,x2=x(r.i1)+cw/2,yh=y(r.h),yl=y(r.l);
+    ctx.fillStyle=g('--box');ctx.fillRect(x0,yh,x1-x0,yl-yh);ctx.strokeStyle=g('--boxl');ctx.strokeRect(x0+.5,yh,x1-x0-1,yl-yh);
+    ctx.globalAlpha=.45;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x1,yh);ctx.lineTo(x2,yh);ctx.moveTo(x1,yl);ctx.lineTo(x2,yl);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+    if(x1-x0>26){ctx.fillStyle=g('--muted');ctx.fillText('ORB',x0+3,yh-7)}}
   for(const t of T.concat(openPos?[Object.assign({},openPos,{xi:N-1})]:[])){const x0=x(t.i)-cw/2,x1=x(t.xi)+cw/2;
     ctx.globalAlpha=.16;ctx.fillStyle=up;ctx.fillRect(x0,y(t.tp),x1-x0,y(t.e)-y(t.tp));ctx.fillStyle=dn;ctx.fillRect(x0,y(t.e),x1-x0,y(t.st)-y(t.e));ctx.globalAlpha=1}
   if(sf){ctx.strokeStyle=`rgba(${g('--mc')},0.06)`;P.forEach((a,j)=>{if(gest&&j%4)return;ctx.beginPath();a.forEach((p,s)=>s?ctx.lineTo(x(N-1+s),y(p)):ctx.moveTo(x(N-1),y(p)));ctx.stroke()})}
   C.forEach((k,i)=>{if(i<vs-1||i>vs+vn)return;const c=k.c>=k.o?cu:cd,xx=x(i);ctx.strokeStyle=ctx.fillStyle=c;
     ctx.beginPath();ctx.moveTo(xx,y(k.h));ctx.lineTo(xx,y(k.l));ctx.stroke();const t=y(Math.max(k.o,k.c)),b=y(Math.min(k.o,k.c));ctx.fillRect(xx-cw*.36,t,cw*.72,Math.max(1,b-t))});
   ctx.strokeStyle=g('--vwap');ctx.lineWidth=1.5;ctx.beginPath();let st=false;V.forEach((v,i)=>{if(i<vs-1||i>vs+vn)return;st?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v));st=true});ctx.stroke();ctx.lineWidth=1;
-  for(const t of T){ctx.fillStyle=t.R>0?up:dn;ctx.beginPath();ctx.arc(x(t.xi),y(t.x),3.5,0,7);ctx.fill()}
+  const arrow=(xe,i)=>{const a=y(C[i].l)+14;ctx.beginPath();ctx.moveTo(xe,a-8);ctx.lineTo(xe-6,a+3);ctx.lineTo(xe+6,a+3);ctx.closePath();ctx.fill()};
+  for(const t of T){if(t.xi<vs-1||t.i>vs+vn)continue;const c=t.R>0?up:dn,xe=x(t.i),xx=x(t.xi);ctx.strokeStyle=ctx.fillStyle=c;
+    ctx.lineWidth=1.5;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(xe,y(t.e));ctx.lineTo(xx,y(t.x));ctx.stroke();ctx.setLineDash([]);ctx.lineWidth=1;
+    arrow(xe,t.i);ctx.beginPath();ctx.arc(xx,y(t.x),3.5,0,7);ctx.fill();
+    ctx.font='600 11px -apple-system,system-ui,sans-serif';ctx.textAlign='center';ctx.fillText((t.R>=0?'+':'')+t.R.toFixed(1)+'R',xx,y(t.x)+(t.R>0?-10:12));ctx.textAlign='left';ctx.font='11px -apple-system,system-ui,sans-serif'}
+  if(openPos){ctx.fillStyle=up;arrow(x(openPos.i),openPos.i)}
   const last=C[N-1].c,lc=g('--muted');ctx.setLineDash([2,3]);ctx.strokeStyle=lc;ctx.beginPath();ctx.moveTo(0,y(last));ctx.lineTo(pw,y(last));ctx.stroke();
   if(entry!=null){ctx.setLineDash([6,5]);ctx.strokeStyle=g('--fg');ctx.beginPath();ctx.moveTo(x(ei),y(entry));ctx.lineTo(pw,y(entry));ctx.stroke();ctx.setLineDash([]);
     ctx.fillStyle=g('--fg');ctx.beginPath();ctx.arc(x(ei),y(entry),4,0,7);ctx.fill();
@@ -156,8 +162,8 @@ function render(){const L=tab==='bt'?T:T.filter(t=>t.t>=fwdStart),s=stats(L),el=
   if(!s){el.innerHTML=h+'<p class="note">Henüz kapanmış işlem yok.</p>';drawEq([]);return}
   const f=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
   h+='<div class="grid">'+f(s.n,'işlem')+f((s.wr*100).toFixed(0)+'%','kazanma')+f(isFinite(s.pf)?s.pf.toFixed(2):'∞','profit factor')+f(s.ex.toFixed(2)+'R','expectancy')+f((s.tot>=0?'+':'')+s.tot.toFixed(1)+'R','toplam')+f((s.ret>=0?'+':'')+s.ret.toFixed(1)+'%','getiri ($100k)')+f(s.dd.toFixed(1)+'R','max DD')+f(s.sh,'ort. adet')+'</div>';
-  h+=`<p class="note">Monte Carlo, 1000 karıştırma: medyan max DD ${s.dd50.toFixed(1)}R, en kötü %5 ${s.dd95.toFixed(1)}R, 10R ve üstü düşüş olasılığı %${s.p10.toFixed(1)}</p>`;
-  h+='<div class="tl">'+L.slice(-10).reverse().map(t=>`<div><span>${esc(t.t.slice(5,16))}</span><span>${esc(t.why)}</span><b style="color:var(${t.R>0?'--win':'--loss'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
+  h+=`<p class="note">İşleme dokununca grafikte gösterir. Monte Carlo, 1000 karıştırma: medyan max DD ${s.dd50.toFixed(1)}R, en kötü %5 ${s.dd95.toFixed(1)}R, 10R ve üstü düşüş olasılığı %${s.p10.toFixed(1)}</p>`;
+  h+='<div class="tl">'+L.slice(-30).reverse().map(t=>`<div data-i="${t.i}" style="cursor:pointer"><span>${esc(t.t.slice(5,16))}</span><span>${esc(t.why)}</span><b style="color:var(${t.R>0?'--win':'--loss'})">${t.R>=0?'+':''}${t.R.toFixed(2)}R</b></div>`).join('')+'</div>';
   el.innerHTML=h;drawEq(L.map(t=>t.R))}
 function run(){if(!N)return;backtest();render();draw()}
 
@@ -185,6 +191,7 @@ cv.addEventListener('click',e=>{if(mv||!N)return;const r=cv.getBoundingClientRec
 
 $('key').value=key;$('fkey').value=fkey;
 $('save').onclick=()=>{key=$('key').value.trim();fkey=$('fkey').value.trim();ls('tdkey',key);ls('fhkey',fkey);load(true);live()};
+$('panel').onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;vn=Math.min(vn,60);vs=+r.dataset.i-vn/3;clampV();draw();scrollTo({top:0,behavior:'smooth'})};
 $('drift').onclick=e=>{drift=!drift;e.target.textContent='Drift: '+(drift?'açık':'kapalı');sim()};
 $('re').onclick=sim;
 $('fit').onclick=()=>{vn=90;vs=N-60;ysc=1;ysh=0;yman=false;clampV();draw()};
